@@ -1,0 +1,46 @@
+# Used only with scripts/validate_integrations.py; all volumes are project-scoped.
+services:
+  forensiq:
+    environment:
+      FORENSIQ_SEED_DEMO_USERS: "true"
+      FORENSIQ_S3_BUCKET: validation-evidence
+      FORENSIQ_S3_ENDPOINT: http://object-store:9000
+      FORENSIQ_S3_ACCESS_KEY_ID: validation-store
+      FORENSIQ_S3_SECRET_ACCESS_KEY: ${VALIDATION_S3_PASSWORD:?Use the validation runner}
+      FORENSIQ_S3_SERVER_SIDE_ENCRYPTION: "false"
+    ports: !override
+      - "127.0.0.1:18088:8088"
+    depends_on:
+      object-store:
+        condition: service_started
+
+  object-store:
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    user: "0:0"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: validation-store
+      RUSTFS_SECRET_KEY: ${VALIDATION_S3_PASSWORD:?Use the validation runner}
+    volumes:
+      - validation-objects:/data
+
+  checks:
+    build: .
+    working_dir: /app
+    environment:
+      VALIDATION_ADMIN_USERNAME: ${FORENSIQ_ADMIN_USERNAME:?Use the validation runner}
+      VALIDATION_ADMIN_PASSWORD: ${FORENSIQ_ADMIN_PASSWORD:?Use the validation runner}
+      VALIDATION_S3_PASSWORD: ${VALIDATION_S3_PASSWORD:?Use the validation runner}
+      VALIDATION_DATABASE_URL: postgresql://forensiq:${POSTGRES_PASSWORD:?Use the validation runner}@database:5432/forensiq
+      VALIDATION_RUN_ID: ${VALIDATION_RUN_ID:?Use the validation runner}
+    volumes:
+      - ./scripts:/checks:ro
+    command: ["python3", "/checks/check_integrations.py"]
+    depends_on:
+      forensiq:
+        condition: service_healthy
+
+volumes:
+  validation-objects:

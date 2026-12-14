@@ -1,0 +1,79 @@
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: forensiq
+      POSTGRES_USER: forensiq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - forensiq-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forensiq -d forensiq"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  forensiq:
+    build: .
+    environment:
+      FORENSIQ_HOST: 0.0.0.0
+      FORENSIQ_PORT: 8088
+      FORENSIQ_ALLOW_DEMO_ACCESS: "false"
+      FORENSIQ_SEED_DEMO_USERS: "false"
+      FORENSIQ_SECURE_COOKIES: ${FORENSIQ_SECURE_COOKIES:-false}
+      FORENSIQ_ADMIN_USERNAME: ${FORENSIQ_ADMIN_USERNAME:?Set FORENSIQ_ADMIN_USERNAME in .env}
+      FORENSIQ_ADMIN_PASSWORD: ${FORENSIQ_ADMIN_PASSWORD:?Set FORENSIQ_ADMIN_PASSWORD in .env}
+      FORENSIQ_ADMIN_DISPLAY_NAME: ${FORENSIQ_ADMIN_DISPLAY_NAME:-ForensiQ Administrator}
+      FORENSIQ_AUDIT_KEY: ${FORENSIQ_AUDIT_KEY:?Set FORENSIQ_AUDIT_KEY in .env}
+      FORENSIQ_S3_BUCKET: ${FORENSIQ_S3_BUCKET:-}
+      FORENSIQ_S3_ENDPOINT: ${FORENSIQ_S3_ENDPOINT:-}
+      FORENSIQ_S3_REGION: ${FORENSIQ_S3_REGION:-us-east-1}
+      FORENSIQ_S3_ACCESS_KEY_ID: ${FORENSIQ_S3_ACCESS_KEY_ID:-}
+      FORENSIQ_S3_SECRET_ACCESS_KEY: ${FORENSIQ_S3_SECRET_ACCESS_KEY:-}
+      FORENSIQ_S3_SERVER_SIDE_ENCRYPTION: ${FORENSIQ_S3_SERVER_SIDE_ENCRYPTION:-true}
+      DATABASE_URL: postgresql://forensiq:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@database:5432/forensiq
+    ports:
+      - "127.0.0.1:8088:8088"
+    volumes:
+      - forensiq-data:/app/forensiq_data
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - forensiq-data:/data:ro
+      - forensiq-backups:/backups
+    depends_on:
+      database:
+        condition: service_healthy
+      forensiq:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        while true; do
+          stamp=$$(date -u +%Y%m%d-%H%M%S)
+          pg_dump -h database -U forensiq -d forensiq -Fc -f /backups/forensiq-db-$$stamp.dump.partial
+          mv /backups/forensiq-db-$$stamp.dump.partial /backups/forensiq-db-$$stamp.dump
+          tar -czf /backups/forensiq-files-$$stamp.tar.gz.partial -C /data .
+          mv /backups/forensiq-files-$$stamp.tar.gz.partial /backups/forensiq-files-$$stamp.tar.gz
+          sleep 86400
+        done
+    restart: unless-stopped
+
+volumes:
+  forensiq-postgres:
+  forensiq-data:
+  forensiq-backups:
