@@ -1,0 +1,12 @@
+node_modules/
+.venv*/
+.integration-data/
+data/state.json
+forensiq_data/
+output/pdf/
+__pycache__/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example

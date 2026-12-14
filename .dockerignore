@@ -1,0 +1,13 @@
+.git
+.venv*
+.integration-data
+node_modules
+.env
+.env.*
+.DS_Store
+forensiq_data
+output
+tmp
+__pycache__
+*.pptx
+*.ndjson
